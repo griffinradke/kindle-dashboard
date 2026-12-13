@@ -8,6 +8,8 @@
   Screenshotted by GitHub Actions (headless Chromium) every 30 min; the PNG is
   what the Kindle shows. Reads config.json, todos.json and goals.json from the
   repo, weather from Open-Meteo, and the liturgical day + readings from Universalis.
+  The saint-of-the-day is from an embedded General Roman Calendar table so it shows
+  even when a Sunday/season outranks it.
 -->
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -18,34 +20,30 @@
   }
   #page { padding: 30px 44px; height: 1448px; display: flex; flex-direction: column; }
 
-  /* Header */
   #head { display: flex; align-items: flex-end; justify-content: space-between; }
   #date { font-size: 54px; font-weight: 700; line-height: 1; }
   #dow  { font-size: 28px; font-weight: 400; color: #333; margin-bottom: 4px; }
   #updated { font-size: 22px; color: #555; text-align: right; }
 
-  .rule  { border-top: 4px solid #000; margin: 12px 0 10px; }
-  .thin  { border-top: 2px solid #000; margin: 10px 0; }
+  .rule  { border-top: 4px solid #000; margin: 10px 0 8px; }
+  .thin  { border-top: 2px solid #000; margin: 8px 0; }
   .label { font-size: 22px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; }
 
-  /* Weather */
   #wxtop { display: flex; align-items: center; gap: 28px; margin-top: 8px; }
   #place { font-size: 26px; font-weight: 700; letter-spacing: 1px; }
-  #nowTemp { font-size: 128px; font-weight: 700; line-height: 0.9; }
+  #nowTemp { font-size: 124px; font-weight: 700; line-height: 0.9; }
   #nowCond { font-size: 38px; font-weight: 700; }
-  #nowDetail { font-size: 25px; line-height: 1.4; margin-top: 6px; }
+  #nowDetail { font-size: 25px; line-height: 1.32; margin-top: 6px; }
   #nowSun { font-size: 23px; color: #333; margin-top: 4px; }
 
   table { width: 100%; border-collapse: collapse; }
-  .hour td, .days td { text-align: center; padding: 6px 2px; }
+  .hour td, .days td { text-align: center; padding: 5px 2px; }
   .hour .t, .days .t { font-size: 33px; font-weight: 700; }
   .hour .s, .days .s { font-size: 22px; }
   .muted { color: #555; }
 
-  /* Two-column row: To Do | Education Goals */
   #cols { display: flex; gap: 44px; }
   #cols .col { flex: 1 1 0; min-width: 0; }
-
   ul.list { list-style: none; }
   ul.list li { font-size: 30px; padding: 7px 0; border-bottom: 2px solid #000; display: flex; align-items: flex-start; }
   ul.list li:last-child { border-bottom: none; }
@@ -55,15 +53,15 @@
          margin-right: 16px; text-align: center; line-height: 26px; font-size: 23px; font-weight: 700; flex: 0 0 auto; }
   .gmark { flex: 0 0 auto; margin-right: 14px; font-weight: 700; }
 
-  /* Readings */
-  #massDay { font-size: 32px; font-weight: 700; font-style: italic; margin: 4px 0 8px; }
+  #massDay { font-size: 32px; font-weight: 700; font-style: italic; margin: 4px 0 4px; }
   #massDay div { text-indent: 0 !important; margin-left: 0 !important; }
+  #saint { font-size: 24px; font-style: italic; color: #222; margin: 0 0 8px; }
   .rd { padding: 6px 0; border-bottom: 2px solid #000; }
   .rd:last-child { border-bottom: none; }
   .rd .src { font-size: 24px; font-weight: 700; }
   .rd .hd  { font-size: 22px; font-style: italic; color: #222; margin-top: 2px; }
 
-  #foot { margin-top: auto; font-size: 20px; color: #555; padding-top: 14px; }
+  #foot { margin-top: auto; font-size: 20px; color: #555; padding-top: 12px; }
   .grow { flex: 1 1 auto; }
 </style>
 </head>
@@ -80,7 +78,6 @@
 
   <div class="rule"></div>
 
-  <!-- Weather -->
   <div class="label" id="place">Weather</div>
   <div id="wxtop">
     <div id="nowTemp">--°</div>
@@ -97,7 +94,6 @@
 
   <div class="rule"></div>
 
-  <!-- To-do + Education goals -->
   <div id="cols">
     <div class="col">
       <div class="label">To Do</div>
@@ -111,9 +107,9 @@
 
   <div class="rule"></div>
 
-  <!-- Readings -->
   <div class="label">Today's Readings</div>
   <div id="massDay">Loading…</div>
+  <div id="saint"></div>
   <div id="massList"></div>
 
   <div class="grow"></div>
@@ -132,6 +128,63 @@ const WX = {0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',4
 const WXS = {0:'Clear',1:'Clear',2:'P.Cloud',3:'Cloud',45:'Fog',48:'Fog',51:'Drzl',53:'Drzl',55:'Drzl',
   56:'Ice',57:'Ice',61:'Rain',63:'Rain',65:'Rain',66:'Ice',67:'Ice',71:'Snow',73:'Snow',75:'Snow',77:'Snow',
   80:'Shwr',81:'Shwr',82:'Shwr',85:'Snow',86:'Snow',95:'Storm',96:'Storm',99:'Storm'};
+
+// General Roman Calendar (with common US memorials), keyed MM-DD.
+const SAINTS = {
+  "01-02":"Ss. Basil the Great & Gregory Nazianzen","01-03":"The Most Holy Name of Jesus","01-04":"St. Elizabeth Ann Seton",
+  "01-05":"St. John Neumann","01-06":"St. André Bessette","01-07":"St. Raymond of Penyafort","01-13":"St. Hilary",
+  "01-17":"St. Anthony of Egypt","01-20":"Ss. Fabian & Sebastian","01-21":"St. Agnes","01-22":"St. Vincent",
+  "01-23":"St. Marianne Cope","01-24":"St. Francis de Sales","01-25":"The Conversion of St. Paul",
+  "01-26":"Ss. Timothy & Titus","01-27":"St. Angela Merici","01-28":"St. Thomas Aquinas","01-31":"St. John Bosco",
+  "02-02":"The Presentation of the Lord","02-03":"St. Blaise","02-05":"St. Agatha","02-06":"St. Paul Miki & Companions",
+  "02-08":"St. Josephine Bakhita","02-10":"St. Scholastica","02-11":"Our Lady of Lourdes","02-14":"Ss. Cyril & Methodius",
+  "02-17":"The Seven Holy Founders of the Servites","02-21":"St. Peter Damian","02-22":"The Chair of St. Peter","02-23":"St. Polycarp",
+  "03-03":"St. Katharine Drexel","03-04":"St. Casimir","03-07":"Ss. Perpetua & Felicity","03-08":"St. John of God",
+  "03-09":"St. Frances of Rome","03-17":"St. Patrick","03-18":"St. Cyril of Jerusalem","03-19":"St. Joseph",
+  "03-23":"St. Turibius of Mogrovejo","03-25":"The Annunciation of the Lord",
+  "04-02":"St. Francis of Paola","04-04":"St. Isidore","04-05":"St. Vincent Ferrer","04-07":"St. John Baptist de la Salle",
+  "04-11":"St. Stanislaus","04-13":"St. Martin I","04-21":"St. Anselm","04-23":"St. George","04-24":"St. Fidelis of Sigmaringen",
+  "04-25":"St. Mark","04-28":"St. Louis Grignion de Montfort","04-29":"St. Catherine of Siena","04-30":"St. Pius V",
+  "05-01":"St. Joseph the Worker","05-02":"St. Athanasius","05-03":"Ss. Philip & James","05-10":"St. Damien de Veuster",
+  "05-12":"Ss. Nereus & Achilleus","05-13":"Our Lady of Fatima","05-14":"St. Matthias","05-15":"St. Isidore the Farmer",
+  "05-18":"St. John I","05-20":"St. Bernardine of Siena","05-21":"St. Christopher Magallanes & Companions","05-22":"St. Rita of Cascia",
+  "05-25":"St. Bede the Venerable","05-26":"St. Philip Neri","05-27":"St. Augustine of Canterbury","05-31":"The Visitation of the BVM",
+  "06-01":"St. Justin","06-02":"Ss. Marcellinus & Peter","06-03":"St. Charles Lwanga & Companions","06-05":"St. Boniface",
+  "06-06":"St. Norbert","06-09":"St. Ephrem","06-11":"St. Barnabas","06-13":"St. Anthony of Padua","06-19":"St. Romuald",
+  "06-21":"St. Aloysius Gonzaga","06-22":"Ss. John Fisher & Thomas More","06-24":"The Nativity of St. John the Baptist",
+  "06-27":"St. Cyril of Alexandria","06-28":"St. Irenaeus","06-29":"Ss. Peter & Paul","06-30":"The First Martyrs of Rome",
+  "07-01":"St. Junípero Serra","07-03":"St. Thomas","07-04":"St. Elizabeth of Portugal","07-05":"St. Anthony Zaccaria",
+  "07-06":"St. Maria Goretti","07-09":"St. Augustine Zhao Rong & Companions","07-11":"St. Benedict","07-13":"St. Henry",
+  "07-14":"St. Kateri Tekakwitha","07-15":"St. Bonaventure","07-16":"Our Lady of Mount Carmel","07-20":"St. Apollinaris",
+  "07-21":"St. Lawrence of Brindisi","07-22":"St. Mary Magdalene","07-23":"St. Bridget of Sweden","07-24":"St. Sharbel Makhlūf",
+  "07-25":"St. James","07-26":"Ss. Joachim & Anne","07-29":"Ss. Martha, Mary & Lazarus","07-30":"St. Peter Chrysologus",
+  "07-31":"St. Ignatius of Loyola",
+  "08-01":"St. Alphonsus Liguori","08-02":"St. Eusebius of Vercelli","08-04":"St. John Vianney","08-05":"The Dedication of St. Mary Major",
+  "08-06":"The Transfiguration of the Lord","08-07":"St. Sixtus II & Companions","08-08":"St. Dominic","08-09":"St. Teresa Benedicta of the Cross",
+  "08-10":"St. Lawrence","08-11":"St. Clare","08-12":"St. Jane Frances de Chantal","08-13":"Ss. Pontian & Hippolytus",
+  "08-14":"St. Maximilian Kolbe","08-15":"The Assumption of the BVM","08-16":"St. Stephen of Hungary","08-19":"St. John Eudes",
+  "08-20":"St. Bernard","08-21":"St. Pius X","08-22":"The Queenship of Mary","08-23":"St. Rose of Lima","08-24":"St. Bartholomew",
+  "08-25":"St. Louis","08-27":"St. Monica","08-28":"St. Augustine","08-29":"The Passion of St. John the Baptist",
+  "09-03":"St. Gregory the Great","09-08":"The Nativity of the BVM","09-09":"St. Peter Claver","09-13":"St. John Chrysostom",
+  "09-14":"The Exaltation of the Holy Cross","09-15":"Our Lady of Sorrows","09-16":"Ss. Cornelius & Cyprian","09-17":"St. Robert Bellarmine",
+  "09-19":"St. Januarius","09-20":"Ss. Andrew Kim & Companions","09-21":"St. Matthew","09-23":"St. Pius of Pietrelcina",
+  "09-26":"Ss. Cosmas & Damian","09-27":"St. Vincent de Paul","09-28":"St. Wenceslaus","09-29":"Ss. Michael, Gabriel & Raphael",
+  "09-30":"St. Jerome",
+  "10-01":"St. Thérèse of Lisieux","10-02":"The Holy Guardian Angels","10-04":"St. Francis of Assisi","10-06":"St. Bruno",
+  "10-07":"Our Lady of the Rosary","10-09":"St. John Leonardi","10-11":"St. John XXIII","10-14":"St. Callistus I",
+  "10-15":"St. Teresa of Jesus (Ávila)","10-16":"St. Margaret Mary Alacoque","10-17":"St. Ignatius of Antioch","10-18":"St. Luke",
+  "10-19":"Ss. John de Brébeuf & Isaac Jogues","10-20":"St. Paul of the Cross","10-22":"St. John Paul II","10-23":"St. John of Capistrano",
+  "10-24":"St. Anthony Mary Claret","10-28":"Ss. Simon & Jude",
+  "11-01":"All Saints","11-02":"All Souls","11-03":"St. Martin de Porres","11-04":"St. Charles Borromeo",
+  "11-09":"The Dedication of the Lateran Basilica","11-10":"St. Leo the Great","11-11":"St. Martin of Tours","11-12":"St. Josaphat",
+  "11-13":"St. Frances Xavier Cabrini","11-15":"St. Albert the Great","11-16":"St. Margaret of Scotland","11-17":"St. Elizabeth of Hungary",
+  "11-18":"St. Rose Philippine Duchesne","11-21":"The Presentation of the BVM","11-22":"St. Cecilia","11-23":"St. Clement I",
+  "11-24":"St. Andrew Dũng-Lạc & Companions","11-25":"St. Catherine of Alexandria","11-30":"St. Andrew",
+  "12-03":"St. Francis Xavier","12-04":"St. John Damascene","12-06":"St. Nicholas","12-07":"St. Ambrose",
+  "12-08":"The Immaculate Conception of the BVM","12-09":"St. Juan Diego","12-11":"St. Damasus I","12-12":"Our Lady of Guadalupe",
+  "12-13":"St. Lucy","12-14":"St. John of the Cross","12-21":"St. Peter Canisius","12-23":"St. John of Kęty",
+  "12-26":"St. Stephen","12-27":"St. John the Apostle","12-28":"The Holy Innocents","12-29":"St. Thomas Becket","12-31":"St. Sylvester I"
+};
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -177,8 +230,14 @@ async function loadWeather(){
     '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset'+
     '&temperature_unit='+cfg.units+'&wind_speed_unit='+(cfg.units==='celsius'?'kmh':'mph')+
     '&timezone=auto&forecast_days=4';
+  // Retry a few times — GitHub's shared runners sometimes get briefly rate-limited.
+  let w = null;
+  for (let attempt=0; attempt<4 && !w; attempt++){
+    try { const resp = await fetch(url,{cache:'no-store'}); if(resp.ok){ const j = await resp.json(); if(j && j.current) w = j; } } catch(e){}
+    if(!w && attempt<3) await new Promise(r=>setTimeout(r, 1800));
+  }
   try {
-    const w = await (await fetch(url,{cache:'no-store'})).json();
+    if(!w) throw new Error('weather unavailable');
     const c=w.current, dl=w.daily, hr=w.hourly;
     $('place').textContent = cfg.place;
     $('nowTemp').innerHTML = Math.round(c.temperature_2m)+'°';
@@ -215,8 +274,20 @@ async function loadWeather(){
 
 // Scripture readings only: First Reading, Second Reading, Gospel.
 const MASS_PARTS = [['Mass_R1','First Reading'],['Mass_R2','Second Reading'],['Mass_G','Gospel']];
+function saintToken(s){
+  const words = (s.match(/[A-Za-zÀ-ÿ]{4,}/g)||[]).filter(w =>
+    !/^(saint|holy|lord|most|virgin|martyr|bishop|pope|priest|apostle|apostles|companions|blessed|abbot|doctor|feast|memorial|optional|dedication|basilica|nativity|presentation|assumption|conversion|chair|queenship|visitation|exaltation|passion|guardian|angels|founders|first|martyrs|rome|great|their)$/i.test(w));
+  return words.sort((a,b)=>b.length-a.length)[0] || '';
+}
 window.massCallback = function(m){
-  $('massDay').innerHTML = m.day || esc(m.date||'');   // the liturgical day / feast
+  $('massDay').innerHTML = m.day || esc(m.date||'');          // the observed liturgical day
+  const d=new Date(), mmdd=pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  const saint = SAINTS[mmdd];
+  const dayText = ((m.day||'')+'').toLowerCase();
+  const tok = saint ? saintToken(saint).toLowerCase() : '';
+  // Show the saint unless the observed day already is that saint (avoid duplicates).
+  if (saint && (!tok || dayText.indexOf(tok) === -1)) { $('saint').innerHTML = '✦ ' + esc(saint); }
+  else { $('saint').innerHTML = ''; }
   let h='';
   for(const [k,label] of MASS_PARTS){
     const p=m[k]; if(!p||!p.source) continue;
@@ -240,7 +311,7 @@ function loadMass(){
   renderList('goals', await loadJSON('goals.json'), false);
   loadWeather();
   loadMass();
-  setTimeout(() => { window.__READY__ = true; }, 12000); // safety release
+  setTimeout(() => { window.__READY__ = true; }, 22000); // safety release
 })();
 </script>
 </body>
