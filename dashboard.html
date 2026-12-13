@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kindle Dashboard</title>
+<!--
+  Render-only dashboard for a Kindle e-ink image (1072 x 1448, portrait).
+  Screenshotted by GitHub Actions (headless Chromium) every 30 min; the PNG is
+  what the Kindle shows. Reads config.json, todos.json and goals.json from the
+  repo, weather from Open-Meteo, and the liturgical day + readings from Universalis.
+-->
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 1072px; height: 1448px; background: #fff; color: #000;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: none;
+  }
+  #page { padding: 30px 44px; height: 1448px; display: flex; flex-direction: column; }
+
+  /* Header */
+  #head { display: flex; align-items: flex-end; justify-content: space-between; }
+  #date { font-size: 54px; font-weight: 700; line-height: 1; }
+  #dow  { font-size: 28px; font-weight: 400; color: #333; margin-bottom: 4px; }
+  #updated { font-size: 22px; color: #555; text-align: right; }
+
+  .rule  { border-top: 4px solid #000; margin: 12px 0 10px; }
+  .thin  { border-top: 2px solid #000; margin: 10px 0; }
+  .label { font-size: 22px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; }
+
+  /* Weather */
+  #wxtop { display: flex; align-items: center; gap: 28px; margin-top: 8px; }
+  #place { font-size: 26px; font-weight: 700; letter-spacing: 1px; }
+  #nowTemp { font-size: 128px; font-weight: 700; line-height: 0.9; }
+  #nowCond { font-size: 38px; font-weight: 700; }
+  #nowDetail { font-size: 25px; line-height: 1.4; margin-top: 6px; }
+  #nowSun { font-size: 23px; color: #333; margin-top: 4px; }
+
+  table { width: 100%; border-collapse: collapse; }
+  .hour td, .days td { text-align: center; padding: 6px 2px; }
+  .hour .t, .days .t { font-size: 33px; font-weight: 700; }
+  .hour .s, .days .s { font-size: 22px; }
+  .muted { color: #555; }
+
+  /* Two-column row: To Do | Education Goals */
+  #cols { display: flex; gap: 44px; }
+  #cols .col { flex: 1 1 0; min-width: 0; }
+
+  ul.list { list-style: none; }
+  ul.list li { font-size: 30px; padding: 7px 0; border-bottom: 2px solid #000; display: flex; align-items: flex-start; }
+  ul.list li:last-child { border-bottom: none; }
+  ul.list li.done { color: #666; }
+  ul.list li.done .txt { text-decoration: line-through; }
+  .box { display: inline-block; width: 30px; height: 30px; border: 3px solid #000;
+         margin-right: 16px; text-align: center; line-height: 26px; font-size: 23px; font-weight: 700; flex: 0 0 auto; }
+  .gmark { flex: 0 0 auto; margin-right: 14px; font-weight: 700; }
+
+  /* Readings */
+  #massDay { font-size: 32px; font-weight: 700; font-style: italic; margin: 4px 0 8px; }
+  #massDay div { text-indent: 0 !important; margin-left: 0 !important; }
+  .rd { padding: 6px 0; border-bottom: 2px solid #000; }
+  .rd:last-child { border-bottom: none; }
+  .rd .src { font-size: 24px; font-weight: 700; }
+  .rd .hd  { font-size: 22px; font-style: italic; color: #222; margin-top: 2px; }
+
+  #foot { margin-top: auto; font-size: 20px; color: #555; padding-top: 14px; }
+  .grow { flex: 1 1 auto; }
+</style>
+</head>
+<body>
+<div id="page">
+
+  <div id="head">
+    <div>
+      <div id="dow">&nbsp;</div>
+      <div id="date">Loading…</div>
+    </div>
+    <div id="updated">&nbsp;</div>
+  </div>
+
+  <div class="rule"></div>
+
+  <!-- Weather -->
+  <div class="label" id="place">Weather</div>
+  <div id="wxtop">
+    <div id="nowTemp">--°</div>
+    <div>
+      <div id="nowCond">Loading…</div>
+      <div id="nowDetail"></div>
+      <div id="nowSun"></div>
+    </div>
+  </div>
+  <div class="thin"></div>
+  <table class="hour" id="hourly"></table>
+  <div class="thin"></div>
+  <table class="days" id="daily"></table>
+
+  <div class="rule"></div>
+
+  <!-- To-do + Education goals -->
+  <div id="cols">
+    <div class="col">
+      <div class="label">To Do</div>
+      <ul id="todo" class="list" style="margin-top:10px;"></ul>
+    </div>
+    <div class="col">
+      <div class="label">Education Goals</div>
+      <ul id="goals" class="list" style="margin-top:10px;"></ul>
+    </div>
+  </div>
+
+  <div class="rule"></div>
+
+  <!-- Readings -->
+  <div class="label">Today's Readings</div>
+  <div id="massDay">Loading…</div>
+  <div id="massList"></div>
+
+  <div class="grow"></div>
+  <div id="foot">&nbsp;</div>
+</div>
+
+<script>
+let cfg = { lat: 40.7128, lon: -74.0060, place: "New York", units: "fahrenheit" };
+const DAYS   = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const WX = {0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Freezing fog',
+  51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',
+  61:'Light rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Freezing rain',
+  71:'Light snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Showers',81:'Showers',82:'Heavy showers',
+  85:'Snow showers',86:'Snow showers',95:'Thunderstorm',96:'Storm + hail',99:'Storm + hail'};
+const WXS = {0:'Clear',1:'Clear',2:'P.Cloud',3:'Cloud',45:'Fog',48:'Fog',51:'Drzl',53:'Drzl',55:'Drzl',
+  56:'Ice',57:'Ice',61:'Rain',63:'Rain',65:'Rain',66:'Ice',67:'Ice',71:'Snow',73:'Snow',75:'Snow',77:'Snow',
+  80:'Shwr',81:'Shwr',82:'Shwr',85:'Snow',86:'Snow',95:'Storm',96:'Storm',99:'Storm'};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const pad = n => n < 10 ? '0'+n : ''+n;
+function fmtHour(h){ const ap = h<12?'a':'p'; let hh=h%12; if(hh===0)hh=12; return hh+ap; }
+function hhmm(iso){ const p=iso.split('T')[1].split(':'); let h=+p[0],m=+p[1],ap=h<12?'am':'pm',hh=h%12; if(hh===0)hh=12; return hh+':'+pad(m)+' '+ap; }
+
+let done = { wx:false, mass:false };
+function markReady(){ if(done.wx && done.mass) window.__READY__ = true; }
+
+async function loadConfig(){
+  try { const r = await fetch('config.json',{cache:'no-store'}); if(r.ok){ Object.assign(cfg, await r.json()); } } catch(e){}
+}
+function renderList(elId, items, withBox){
+  const el = $(elId);
+  if(!Array.isArray(items) || !items.length){ el.innerHTML = '<li class="muted">—</li>'; return; }
+  el.innerHTML = items.map(it => {
+    const text = typeof it === 'string' ? it : (it.text || '');
+    const d = it && it.done;
+    const mark = withBox
+      ? `<span class="box">${d?'&#10003;':'&nbsp;'}</span>`
+      : `<span class="gmark">${d?'&#10003;':'&bull;'}</span>`;
+    return `<li class="${d?'done':''}">${mark}<span class="txt">${esc(text)}</span></li>`;
+  }).join('');
+}
+async function loadJSON(name){
+  try { const r = await fetch(name,{cache:'no-store'}); if(r.ok){ return await r.json(); } } catch(e){}
+  return [];
+}
+
+function drawHeader(){
+  const d = new Date();
+  $('dow').textContent = DAYS[d.getDay()];
+  $('date').textContent = MONTHS[d.getMonth()] + ' ' + d.getDate();
+  let h=d.getHours(),m=d.getMinutes(),ap=h<12?'AM':'PM',hh=h%12; if(hh===0)hh=12;
+  $('updated').innerHTML = 'Updated ' + hh + ':' + pad(m) + ' ' + ap;
+}
+
+async function loadWeather(){
+  const url = 'https://api.open-meteo.com/v1/forecast?latitude='+cfg.lat+'&longitude='+cfg.lon+
+    '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m'+
+    '&hourly=temperature_2m,weather_code,precipitation_probability'+
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset'+
+    '&temperature_unit='+cfg.units+'&wind_speed_unit='+(cfg.units==='celsius'?'kmh':'mph')+
+    '&timezone=auto&forecast_days=4';
+  try {
+    const w = await (await fetch(url,{cache:'no-store'})).json();
+    const c=w.current, dl=w.daily, hr=w.hourly;
+    $('place').textContent = cfg.place;
+    $('nowTemp').innerHTML = Math.round(c.temperature_2m)+'°';
+    $('nowCond').textContent = WX[c.weather_code]||'';
+    $('nowDetail').innerHTML =
+      'High '+Math.round(dl.temperature_2m_max[0])+'°&nbsp; Low '+Math.round(dl.temperature_2m_min[0])+'°<br>'+
+      'Feels '+Math.round(c.apparent_temperature)+'° · Rain '+(dl.precipitation_probability_max[0]||0)+'%<br>'+
+      'Wind '+Math.round(c.wind_speed_10m)+(cfg.units==='celsius'?' km/h':' mph')+' · Humidity '+c.relative_humidity_2m+'%';
+    $('nowSun').innerHTML = 'Sunrise '+hhmm(dl.sunrise[0])+' · Sunset '+hhmm(dl.sunset[0]);
+
+    const nowKey = c.time.substring(0,13);
+    let start = hr.time.findIndex(t => t.substring(0,13)===nowKey); if(start<0) start=0;
+    let r1='',r2='',r3='',r4='';
+    for(let i=start+2;i<=start+17 && i<hr.time.length;i+=3){
+      const h=+hr.time[i].substr(11,2);
+      r1+='<td class="s">'+fmtHour(h)+'</td>';
+      r2+='<td class="t">'+Math.round(hr.temperature_2m[i])+'°</td>';
+      r3+='<td class="s">'+(WXS[hr.weather_code[i]]||'')+'</td>';
+      r4+='<td class="s muted">'+(hr.precipitation_probability[i]||0)+'%</td>';
+    }
+    $('hourly').innerHTML='<tr>'+r1+'</tr><tr>'+r2+'</tr><tr>'+r3+'</tr><tr>'+r4+'</tr>';
+
+    let d1='',d2='',d3='';
+    for(let i=1;i<dl.time.length;i++){
+      const p=dl.time[i].split('-'); const day=new Date(+p[0],+p[1]-1,+p[2]);
+      d1+='<td class="label" style="font-size:20px;">'+DAYS[day.getDay()].substr(0,3)+'</td>';
+      d2+='<td><span class="t">'+Math.round(dl.temperature_2m_max[i])+'°</span> <span class="muted">/ '+Math.round(dl.temperature_2m_min[i])+'°</span></td>';
+      d3+='<td class="s">'+(WX[dl.weather_code[i]]||'')+'</td>';
+    }
+    $('daily').innerHTML='<tr>'+d1+'</tr><tr>'+d2+'</tr><tr>'+d3+'</tr>';
+  } catch(e){ $('nowCond').textContent='Weather unavailable'; }
+  done.wx=true; markReady();
+}
+
+// Scripture readings only: First Reading, Second Reading, Gospel.
+const MASS_PARTS = [['Mass_R1','First Reading'],['Mass_R2','Second Reading'],['Mass_G','Gospel']];
+window.massCallback = function(m){
+  $('massDay').innerHTML = m.day || esc(m.date||'');   // the liturgical day / feast
+  let h='';
+  for(const [k,label] of MASS_PARTS){
+    const p=m[k]; if(!p||!p.source) continue;
+    h+='<div class="rd"><div class="src">'+label+' · '+p.source+'</div>'+(p.heading?'<div class="hd">'+p.heading+'</div>':'')+'</div>';
+  }
+  $('massList').innerHTML=h;
+  done.mass=true; markReady();
+};
+function loadMass(){
+  const d=new Date(); const ymd=d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate());
+  const s=document.createElement('script');
+  s.src='https://universalis.com/USA/'+ymd+'/jsonpmass.js?callback=massCallback';
+  s.onerror=()=>{ $('massDay').textContent='Readings unavailable.'; done.mass=true; markReady(); };
+  document.head.appendChild(s);
+}
+
+(async () => {
+  await loadConfig();
+  drawHeader();
+  renderList('todo',  await loadJSON('todos.json'), true);
+  renderList('goals', await loadJSON('goals.json'), false);
+  loadWeather();
+  loadMass();
+  setTimeout(() => { window.__READY__ = true; }, 12000); // safety release
+})();
+</script>
+</body>
+</html>
