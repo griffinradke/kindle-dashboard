@@ -189,6 +189,9 @@ const SAINTS = {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const pad = n => n < 10 ? '0'+n : ''+n;
+// All date/clock logic uses the dashboard's local timezone (not the cloud server's UTC).
+function tzName(){ return (cfg && cfg.tz) || 'Europe/Berlin'; }
+function localNow(){ return new Date(new Date().toLocaleString('en-US', { timeZone: tzName() })); }
 function fmtHour(h){ const ap = h<12?'a':'p'; let hh=h%12; if(hh===0)hh=12; return hh+ap; }
 function hhmm(iso){ const p=iso.split('T')[1].split(':'); let h=+p[0],m=+p[1],ap=h<12?'am':'pm',hh=h%12; if(hh===0)hh=12; return hh+':'+pad(m)+' '+ap; }
 
@@ -216,7 +219,7 @@ async function loadJSON(name){
 }
 
 function drawHeader(){
-  const d = new Date();
+  const d = localNow();
   $('dow').textContent = DAYS[d.getDay()];
   $('date').textContent = MONTHS[d.getMonth()] + ' ' + d.getDate();
   let h=d.getHours(),m=d.getMinutes(),ap=h<12?'AM':'PM',hh=h%12; if(hh===0)hh=12;
@@ -281,7 +284,7 @@ function saintToken(s){
 }
 window.massCallback = function(m){
   $('massDay').innerHTML = m.day || esc(m.date||'');          // the observed liturgical day
-  const d=new Date(), mmdd=pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  const d=localNow(), mmdd=pad(d.getMonth()+1)+'-'+pad(d.getDate());
   const saint = SAINTS[mmdd];
   const dayText = ((m.day||'')+'').toLowerCase();
   const tok = saint ? saintToken(saint).toLowerCase() : '';
@@ -297,7 +300,7 @@ window.massCallback = function(m){
   done.mass=true; markReady();
 };
 function loadMass(){
-  const d=new Date(); const ymd=d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate());
+  const d=localNow(); const ymd=d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate());
   const s=document.createElement('script');
   s.src='https://universalis.com/USA/'+ymd+'/jsonpmass.js?callback=massCallback';
   s.onerror=()=>{ $('massDay').textContent='Readings unavailable.'; done.mass=true; markReady(); };

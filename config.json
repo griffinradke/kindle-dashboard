@@ -2,5 +2,6 @@
   "place": "Kaiserslautern",
   "lat": 49.4447,
   "lon": 7.7689,
-  "units": "fahrenheit"
+  "units": "fahrenheit",
+  "tz": "Europe/Berlin"
 }
